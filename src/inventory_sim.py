@@ -33,7 +33,7 @@ def evaluate(y, s, h, p):
 
 
 def main():
-    d = pd.read_csv(OUT_DIR / "test_predictions.csv", parse_dates=["date"])
+    d = pd.read_csv(OUT_DIR / "research_predictions.csv", parse_dates=["date"])
     y = d["sales"].values
     rows = []
     for p in P_VALUES:

@@ -5,7 +5,7 @@
   quantile  : LightGBM trained directly with the quantile (pinball) objective
 
 Run:  python src/probabilistic.py   (or --n-series 40 for a quick test)
-Outputs: outputs/probabilistic_results.csv, outputs/test_predictions.csv, models/*.joblib
+Outputs: outputs/probabilistic_results.csv, outputs/research_predictions.csv, models/*.joblib
 """
 import argparse
 
@@ -66,7 +66,7 @@ def main(n_series, test_days, calib_days):
         out[f"quantile_{q}"] = np.expm1(qmodels[q].predict(test[FEATURES]))
     cols = [c for c in out.columns if c.split("_")[0] in ("gaussian", "conformal", "quantile")]
     out[cols] = np.ceil(out[cols].clip(lower=0))
-    out.to_csv(OUT_DIR / "test_predictions.csv", index=False)
+    out.to_csv(OUT_DIR / "research_predictions.csv", index=False)
 
     y = out["sales"].values
     rows = []
@@ -87,7 +87,7 @@ def main(n_series, test_days, calib_days):
     joblib.dump(qmodels, MODEL_DIR / "quantile_models.joblib")
     joblib.dump(dict(features=FEATURES, sigma=sig, sigma_fallback=float(res.std()),
                      qhat=qhat, levels=LEVELS), MODEL_DIR / "calibration.joblib")
-    print("\nSaved models to models/ and predictions to outputs/test_predictions.csv")
+    print("\nSaved models to models/ and predictions to outputs/research_predictions.csv")
 
 
 if __name__ == "__main__":
