@@ -1,0 +1,1 @@
+{"forward_from": "2018-01-01", "data_end": "2017-12-31", "backtest_as_of": "2017-12-24", "n_series": 500, "shortage_costs": [1, 4, 9, 19], "holding_cost": 1.0}

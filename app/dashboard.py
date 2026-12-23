@@ -22,6 +22,15 @@ def load(name, dates=None):
     return pd.read_csv(OUT / name, parse_dates=dates)
 
 
+@st.cache_data
+def load_json(name):
+    return json.loads((OUT / name).read_text())
+
+
+def has(*names):
+    return all((OUT / n).exists() for n in names)
+
+
 def smape(y, p):
     y, p = np.asarray(y, dtype=float), np.asarray(p, dtype=float)
     denom = np.abs(y) + np.abs(p)
@@ -48,8 +57,9 @@ k2.metric("Naive baseline SMAPE", f"{m['naive_lag7']['smape']:.2f}%")
 k3.metric("Error reduction vs naive", f"{metrics['smape_improvement_vs_naive_pct']:.1f}%")
 k4.metric("Series forecast", f"{len(plan)}")
 
-tab1, tab2, tab3, tab4 = st.tabs(
-    ["Forecast vs actual", "Next 7 days & inventory", "Business insights (SQL)", "Model details"]
+tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(
+    ["Forecast vs actual", "Next 7 days & inventory", "Business insights (SQL)", "Model details",
+     "Multi-agent recommendations", "Research results"]
 )
 
 # ---------------------------------------------------------------- tab 1
@@ -146,3 +156,140 @@ configurations compared on validation, the best one evaluated once on the test w
 data for the production forecast.
 """
     )
+
+# ---------------------------------------------------------------- tab 5 (NEW)
+with tab5:
+    if not has("agent_plan.csv", "agent_backtest.csv", "agent_reports.json", "agent_meta.json"):
+        st.info("Agent results not found. Run `python src/export_for_dashboard.py` once, then refresh.")
+    else:
+        ap = load("agent_plan.csv", ["date"])
+        ab = load("agent_backtest.csv", ["date"])
+        reports = load_json("agent_reports.json")
+        meta = load_json("agent_meta.json")
+
+        st.subheader("Multi-agent stock recommendations")
+        st.markdown(
+            "Four agents work in sequence on a shared state: **Forecast** (7-day demand and uncertainty "
+            "range) → **Anomaly** (checks recent history for unusual patterns) → **Inventory** (stock plan "
+            "using the newsvendor rule; raises the service level one step when risk is high) → "
+            "**Report** (plain-language recommendation)."
+        )
+
+        c1, c2, c3 = st.columns(3)
+        store5 = c1.selectbox("Store", sorted(ap["store"].unique()), key="store5")
+        item5 = c2.selectbox("Item", sorted(ap["item"].unique()), key="item5")
+        p5 = c3.select_slider("Shortage cost per unit (holding cost = 1)",
+                              options=meta["shortage_costs"], value=9, key="p5")
+
+        sel = ap[(ap["store"] == store5) & (ap["item"] == item5) & (ap["shortage_cost"] == p5)].sort_values("date")
+        rep = reports[f"{store5}-{item5}-{p5}"]
+
+        k = st.columns(4)
+        k[0].metric("Expected demand (7 days)", f"{sel['expected'].sum():.0f}")
+        k[1].metric("Recommended stock", f"{sel['stock'].sum():.0f}")
+        k[2].metric("Service level used", f"{int(round(sel['level'].iloc[0] * 100))}th percentile")
+        k[3].metric("Demand risk", sel["severity"].iloc[0].upper())
+
+        fig = go.Figure()
+        fig.add_bar(x=sel["date"], y=sel["stock"], name="Recommended stock", opacity=0.55)
+        fig.add_scatter(x=sel["date"], y=sel["expected"], mode="lines+markers", name="Expected demand")
+        fig.update_layout(title=f"Store {store5}, item {item5}: plan for {meta['forward_from']} onwards",
+                          xaxis_title="Date", yaxis_title="Units", height=380)
+        st.plotly_chart(fig)
+
+        if rep["flags"]:
+            for flag in rep["flags"]:
+                st.warning(flag)
+        else:
+            st.success("Anomaly Agent: no unusual patterns found.")
+        with st.expander("Full report written by the Report Agent"):
+            st.text(rep["report"])
+
+        st.markdown("---")
+        st.subheader("Backtest: the same plan made one week earlier vs what really happened")
+        bt = ab[(ab["store"] == store5) & (ab["item"] == item5) & (ab["shortage_cost"] == p5)].sort_values("date")
+        fig = go.Figure()
+        fig.add_bar(x=bt["date"], y=bt["stock"], name="Recommended stock", opacity=0.55)
+        fig.add_scatter(x=bt["date"], y=bt["actual"], mode="lines+markers", name="Actual demand")
+        fig.update_layout(title=f"Plan made on {meta['backtest_as_of']} vs actual demand",
+                          xaxis_title="Date", yaxis_title="Units", height=340)
+        st.plotly_chart(fig)
+        leftover = float(np.maximum(bt["stock"] - bt["actual"], 0).sum())
+        short_days = int((bt["actual"] > bt["stock"]).sum())
+        st.info(f"This item: leftover stock **{leftover:.0f}** units; shortage on **{short_days}** of {len(bt)} days.")
+
+        btp = ab[ab["shortage_cost"] == p5]
+        served = float((btp["actual"] <= btp["stock"]).mean() * 100)
+        fill = float(1 - np.maximum(btp["actual"] - btp["stock"], 0).sum() / btp["actual"].sum()) * 100
+        a1, a2, a3 = st.columns(3)
+        a1.metric("Series in backtest", f"{btp[['store', 'item']].drop_duplicates().shape[0]}")
+        a2.metric("Days with no shortage", f"{served:.1f}%")
+        a3.metric("Fill rate", f"{fill:.1f}%")
+        st.caption("Backtest covers a single week, so treat these figures as a demonstration. "
+                   "Holding and shortage costs are assumed, not real retailer data.")
+
+        st.markdown("---")
+        st.subheader("Demand-risk overview (all series)")
+        sev = (ap.drop_duplicates(["store", "item"])["severity"]
+               .value_counts().reindex(["low", "medium", "high"]).fillna(0).reset_index())
+        sev.columns = ["severity", "series"]
+        st.plotly_chart(px.bar(sev, x="severity", y="series", title="Series by demand-risk level",
+                               color="severity",
+                               color_discrete_map={"low": "#54A24B", "medium": "#F2B134", "high": "#E45756"}))
+        high = (ap[(ap["shortage_cost"] == p5) & (ap["severity"] == "high")]
+                .groupby(["store", "item"], as_index=False)
+                .agg(week_expected=("expected", "sum"), week_stock=("stock", "sum")))
+        st.write(f"**High-risk series ({len(high)}):**")
+        st.dataframe(high.round(1), hide_index=True)
+        st.caption("Anomaly thresholds (e.g. 25% trend change, 3 standard deviations) are assumed "
+                   "values set in src/agents.py, not tuned on data.")
+
+# ---------------------------------------------------------------- tab 6 (NEW)
+with tab6:
+    st.subheader("Research results")
+    st.markdown(
+        "Experiments behind the project: a multi-model benchmark, three ways of estimating forecast "
+        "uncertainty, and an inventory simulation that judges each method by cost and service level."
+    )
+
+    st.markdown("### 1. Model benchmark (rolling-origin cross-validation)")
+    if has("benchmark_results.csv"):
+        br = load("benchmark_results.csv")
+        summ = (br.groupby("model")[["SMAPE", "MAE", "WAPE"]].mean().round(2)
+                .sort_values("SMAPE").reset_index())
+        st.dataframe(summ, hide_index=True)
+        st.caption(f"Mean over {br['fold'].nunique()} time folds. Lower is better. "
+                   "Models that score almost the same should be treated as tied.")
+        if has("benchmark.png"):
+            st.image(str(OUT / "benchmark.png"))
+    else:
+        st.info("Run `python src/benchmark.py` to create these results.")
+
+    st.markdown("### 2. Does each uncertainty method hit its target service level?")
+    if has("probabilistic_results.csv"):
+        st.dataframe(load("probabilistic_results.csv"), hide_index=True)
+        st.caption("coverage should be close to target_level. pinball_loss: lower is better. "
+                   "Single test window; see section 4 for the repeated test.")
+    else:
+        st.info("Run `python src/probabilistic.py` to create these results.")
+
+    st.markdown("### 3. Inventory simulation (newsvendor, daily stocking)")
+    if has("inventory_results.csv"):
+        st.dataframe(load("inventory_results.csv"), hide_index=True)
+        if has("inventory_cost.png"):
+            st.image(str(OUT / "inventory_cost.png"))
+        st.caption("Holding cost = 1 and shortage costs of 1, 4, 9 and 19 are ASSUMED values. "
+                   "'Point forecast only' means no safety stock.")
+    else:
+        st.info("Run `python src/inventory_sim.py` to create these results.")
+
+    st.markdown("### 4. Robust comparison: 3 time windows with bootstrap confidence intervals")
+    if has("phase2_summary.csv"):
+        st.dataframe(load("phase2_summary.csv"), hide_index=True)
+        if has("phase2_results.png"):
+            st.image(str(OUT / "phase2_results.png"))
+        st.caption("mean_abs_item_gap: how far each item's real coverage is from the target (lower is better). "
+                   "cost_vs_gaussian_pct: if the confidence interval (ci_low to ci_high) includes 0, "
+                   "the difference may be noise. conformal_adaptive scales corrections by each item's own variability.")
+    else:
+        st.info("Run `python src/phase2_robust.py` to create these results.")
