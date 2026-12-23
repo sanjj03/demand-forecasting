@@ -293,3 +293,26 @@ with tab6:
                    "the difference may be noise. conformal_adaptive scales corrections by each item's own variability.")
     else:
         st.info("Run `python src/phase2_robust.py` to create these results.")
+
+    st.markdown("### 5. Second dataset: Rossmann Store Sales (validation)")
+    ross, ross_base = ROOT / "outputs_ross", ROOT / "outputs_ross_base"
+    if not (ross / "benchmark_results.csv").exists():
+        st.info("Rossmann results not found. See the Rossmann steps in the project notes.")
+    else:
+        def _bench(folder):
+            b = pd.read_csv(folder / "benchmark_results.csv")
+            return b.groupby("model")[["SMAPE"]].mean().round(2)
+        with_f = _bench(ross).rename(columns={"SMAPE": "SMAPE (with promo and holiday features)"})
+        if (ross_base / "benchmark_results.csv").exists():
+            table = _bench(ross_base).rename(columns={"SMAPE": "SMAPE (sales history only)"}).join(with_f)
+        else:
+            table = with_f
+        st.dataframe(table.sort_values(table.columns[-1]).reset_index(), hide_index=True)
+        st.caption("Same pipeline, different retailer: 1,115 drugstores, open days only. "
+                   "Promotions and holidays are known in advance, so they can be used as features. "
+                   "Lower SMAPE is better.")
+        if (ross / "phase2_summary.csv").exists():
+            st.write("**Uncertainty methods on Rossmann (repeated windows, bootstrap CIs)**")
+            st.dataframe(pd.read_csv(ross / "phase2_summary.csv"), hide_index=True)
+            if (ross / "phase2_results.png").exists():
+                st.image(str(ross / "phase2_results.png"))

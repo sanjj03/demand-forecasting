@@ -87,7 +87,7 @@ def main(n_series, test_days, calib_days):
     joblib.dump(qmodels, MODEL_DIR / "quantile_models.joblib")
     joblib.dump(dict(features=FEATURES, sigma=sig, sigma_fallback=float(res.std()),
                      qhat=qhat, levels=LEVELS), MODEL_DIR / "calibration.joblib")
-    print("\nSaved models to models/ and predictions to outputs/research_predictions.csv")
+    print(f"\nSaved models to {MODEL_DIR}/ and predictions to {OUT_DIR}/research_predictions.csv")
 
 
 if __name__ == "__main__":

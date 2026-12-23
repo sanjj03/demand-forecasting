@@ -1,0 +1,8 @@
+,SMAPE,SMAPE,MAE,MAE,WAPE,WAPE
+,mean,std,mean,std,mean,std
+model,,,,,,
+LightGBM,10.371,0.948,736.75,85.527,10.361,1.362
+XGBoost,10.458,0.572,739.321,46.134,10.393,0.809
+Ridge regression,14.285,0.497,1057.014,4.568,14.852,0.294
+Avg of 3 weekly lags,21.957,0.779,1535.638,39.94,21.581,0.895
+Seasonal naive (lag 7),34.722,0.484,2260.793,11.984,31.767,0.659

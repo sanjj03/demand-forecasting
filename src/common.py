@@ -3,15 +3,19 @@
 Every feature for day t only uses sales from day t-7 or earlier, so one model
 can serve a 7-day-ahead forecast with no leakage.
 """
+import os
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 HORIZON = 7
-DATA_PATH = Path("data/train.csv")
-OUT_DIR = Path("outputs")
-MODEL_DIR = Path("models")
+# Defaults = the Kaggle Store Item dataset. To run on another dataset (e.g. Rossmann) set
+#   DEMAND_DATA, DEMAND_OUT, DEMAND_MODELS and (optionally) DEMAND_EXTRA before running.
+DATA_PATH = Path(os.environ.get("DEMAND_DATA", "data/train.csv"))
+OUT_DIR = Path(os.environ.get("DEMAND_OUT", "outputs"))
+MODEL_DIR = Path(os.environ.get("DEMAND_MODELS", "models"))
+EXTRA_FEATURES = [c for c in os.environ.get("DEMAND_EXTRA", "").split(",") if c]
 OUT_DIR.mkdir(exist_ok=True)
 MODEL_DIR.mkdir(exist_ok=True)
 
@@ -20,7 +24,7 @@ FEATURES = [
     "lag_7", "lag_8", "lag_14", "lag_21", "lag_28", "lag_364",
     "roll_mean_7", "roll_mean_14", "roll_mean_28", "roll_std_28",
     "dow", "month", "day", "doy", "woy", "is_weekend",
-]
+] + EXTRA_FEATURES
 
 
 def load_data(path=DATA_PATH, n_series=None, seed=42):
@@ -49,7 +53,10 @@ def make_features(df):
     df["woy"] = d.dt.isocalendar().week.astype(int)
     df["is_weekend"] = (df["dow"] >= 5).astype(int)
     # first year has no lag_364, drop it so every model sees identical rows
-    return df.dropna(subset=["lag_364"]).reset_index(drop=True)
+    df = df.dropna(subset=["lag_364"])
+    if "open" in df.columns:        # closed days are known in advance: not a demand forecast
+        df = df[df["open"] == 1]
+    return df.reset_index(drop=True)
 
 
 def split_by_dates(df, test_days=90, calib_days=90):
