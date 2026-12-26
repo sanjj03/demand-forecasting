@@ -1,0 +1,14 @@
+venv/
+.venv/
+.git/
+__pycache__/
+*.pyc
+mlruns/
+data/
+models/
+models_ross/
+models_ross_base/
+outputs/
+outputs_ross/
+outputs_ross_base/
+docs/

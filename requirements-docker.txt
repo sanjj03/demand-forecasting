@@ -1,0 +1,13 @@
+pandas
+numpy
+scikit-learn
+scipy
+lightgbm
+xgboost
+joblib
+matplotlib
+streamlit
+plotly
+fastapi
+uvicorn
+langgraph
